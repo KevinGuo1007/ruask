@@ -1,5 +1,8 @@
 use serde_json::Value;
 
+use super::ModelError;
+use crate::message::msg;
+
 #[derive(Debug)]
 pub(super) struct UnsupportedStreaming {
     pub status: Option<u16>,
@@ -7,14 +10,17 @@ pub(super) struct UnsupportedStreaming {
 
 impl std::fmt::Display for UnsupportedStreaming {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some(status) = self.status {
-            write!(
-                formatter,
-                "模型请求失败：HTTP {status}（服务明确不支持流式）"
-            )
-        } else {
-            formatter.write_str("模型响应不完整：流内错误（服务明确不支持流式）")
-        }
+        let error = match self.status {
+            Some(status) => ModelError::request(msg!(
+                "HTTP {status} (the service does not support streaming)",
+                "HTTP {status}（服务明确不支持流式）"
+            )),
+            None => ModelError::incomplete(msg!(
+                "error inside the stream (the service does not support streaming)",
+                "流内错误（服务明确不支持流式）"
+            )),
+        };
+        error.fmt(formatter)
     }
 }
 
@@ -24,7 +30,12 @@ pub(super) fn stream_error(value: &Value) -> Box<dyn std::error::Error> {
     if stream_unsupported(value) {
         Box::new(UnsupportedStreaming { status: None })
     } else {
-        format!("模型响应不完整：流内错误（{}）", failure_kind(value, None)).into()
+        let kind = failure_kind(value, None);
+        ModelError::incomplete(msg!(
+            "error inside the stream ({kind})",
+            "流内错误（{kind}）"
+        ))
+        .into()
     }
 }
 
@@ -99,7 +110,7 @@ pub(super) fn stream_unsupported(value: &Value) -> bool {
         .any(|phrase| words.windows(phrase.len()).any(|words| words == *phrase))
 }
 
-pub(super) fn failure_kind(value: &Value, status: Option<u16>) -> &'static str {
+pub(super) fn failure_kind(value: &Value, status: Option<u16>) -> String {
     let error = value.get("error").unwrap_or(value);
     let kind = format!(
         "{} {}",
@@ -107,14 +118,14 @@ pub(super) fn failure_kind(value: &Value, status: Option<u16>) -> &'static str {
         error["code"].as_str().unwrap_or_default()
     );
     if matches!(status, Some(401)) || kind.contains("auth") || kind.contains("invalid_api_key") {
-        "鉴权失败"
+        msg!("authentication failed", "鉴权失败")
     } else if matches!(status, Some(403)) || kind.contains("permission") {
-        "权限不足"
+        msg!("permission denied", "权限不足")
     } else if matches!(status, Some(429)) || kind.contains("rate_limit") || kind.contains("quota") {
-        "限流或额度不足"
+        msg!("rate limited or out of quota", "限流或额度不足")
     } else if matches!(status, Some(408 | 504)) || kind.contains("timeout") {
-        "请求超时"
+        msg!("request timed out", "请求超时")
     } else {
-        "服务请求错误"
+        msg!("service error", "服务请求错误")
     }
 }

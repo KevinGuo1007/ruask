@@ -20,6 +20,7 @@ cargo clippy --locked --offline --all-targets -- -D warnings
 | `tests/rendering.rs` | PTY/NO_COLOR、语义样式与复位、围栏、占位符、窄终端与按宽度折行、终端编号、单次格式提醒、整行与行内逐字展示 |
 | `tests/thinking.rs` | 显式推理配置、环境优先级、默认省略和协议隔离 |
 | `tests/trace.rs` | 默认关闭、计时顺序、隐私、回退/失败与命令候选标记 |
+| `tests/messages.rs` | 提示、报错、帮助与配置模板的语言优先级，以及退出码与语言无关 |
 | `tests/tldr.rs` | 本地直出、别名、跨平台提示、拼写纠正、危险命令标注、参考选择、环境字段与 `--update-pages` |
 | `tests/polish.rs` | `--version`、`--opt=值`/`-Lzh`、首次使用引导、连接与代理错误提示、`Accept-Encoding: identity`、stdin 与 PTY 等待提示、来源标识、tldr 助记符/注意行样式、目标命令选项直通、退出码、短帮助与英文帮助 |
 

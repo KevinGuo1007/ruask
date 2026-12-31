@@ -170,7 +170,7 @@ fn native_stream_errors_preserve_visible_lines_and_do_not_replay() {
     assert_eq!(output.stdout, b"Readable line\n");
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        error.contains("不完整") && error.contains("流内错误"),
+        error.contains("incomplete") && error.contains("error inside the stream"),
         "{error}"
     );
     assert!(!error.contains("native-key"), "{error}");
@@ -264,7 +264,7 @@ fn native_json_parses_only_text_blocks_with_a_normal_stop_reason() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
-        "ruask: 服务返回完整 JSON 回答，实际使用非流式响应\n"
+        "ruask: the service returned a complete JSON answer; streaming was not used\n"
     );
     response.assert();
 }
@@ -295,7 +295,7 @@ fn native_stream_requires_message_and_content_block_completion() {
             "{output:?}"
         );
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("不完整"),
+            String::from_utf8_lossy(&output.stderr).contains("incomplete"),
             "{output:?}"
         );
         response.assert();
@@ -444,7 +444,7 @@ fn native_truncation_missing_end_and_empty_answers_are_not_successful() {
         assert!(!output.status.success(), "{output:?}");
         assert_eq!(output.stdout, b"Visible line\n");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("不完整"),
+            String::from_utf8_lossy(&output.stderr).contains("incomplete"),
             "{output:?}"
         );
         response.assert();

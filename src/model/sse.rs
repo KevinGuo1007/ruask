@@ -1,6 +1,8 @@
 use std::error::Error;
 use std::io::BufRead;
 
+use super::ModelError;
+
 pub(super) struct Event {
     pub name: String,
     pub data: String,
@@ -14,10 +16,10 @@ pub(super) fn read_event(reader: &mut impl BufRead) -> Result<Event, Box<dyn Err
         let mut line = String::new();
         if reader
             .read_line(&mut line)
-            .map_err(|error| format!("模型响应不完整：读取流失败（{error}）"))?
+            .map_err(|error| ModelError::stream_read(&error))?
             == 0
         {
-            return Err("模型响应不完整：流意外结束".into());
+            return Err(ModelError::stream_ended().into());
         }
         let line = line.trim_end_matches(['\r', '\n']);
         if line.is_empty() {

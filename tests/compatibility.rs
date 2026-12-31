@@ -98,7 +98,7 @@ fn explicit_stream_rejection_retries_once_without_changing_the_query() {
         assert_eq!(output.stdout, b"Show changes:\n  git diff\n");
         let notices = String::from_utf8_lossy(&output.stderr);
         assert!(
-            notices.contains("回退") && notices.contains("非流式"),
+            notices.contains("falling back") && notices.contains("non-streaming"),
             "{notices}"
         );
         assert_eq!(notices.lines().count(), 1, "{notices}");
@@ -128,10 +128,10 @@ fn complete_json_answers_to_streaming_requests_are_reused_with_only_a_stderr_not
         assert_eq!(output.stdout, b"Show changes:\n  git diff\n");
         let notice = String::from_utf8_lossy(&output.stderr);
         assert!(
-            notice.contains("非流式") && notice.contains("JSON"),
+            notice.contains("streaming was not used") && notice.contains("JSON"),
             "{notice}"
         );
-        assert!(!notice.contains("回退"), "{notice}");
+        assert!(!notice.contains("falling back"), "{notice}");
         assert_eq!(notice.lines().count(), 1);
         response.assert();
         retry.assert();
@@ -190,7 +190,7 @@ fn ordinary_failures_never_retry_even_when_an_error_mentions_stream() {
             assert!(output.stdout.is_empty(), "{output:?}");
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert!(stderr.contains(&format!("HTTP {status}")), "{stderr}");
-            assert!(!stderr.contains("回退"), "{stderr}");
+            assert!(!stderr.contains("falling back"), "{stderr}");
             response.assert();
             retry.assert();
         }
@@ -249,7 +249,7 @@ fn explicit_stream_errors_before_display_retry_once_and_discard_unseen_partial_t
             assert!(output.status.success(), "{protocol}: {output:?}");
             assert_eq!(output.stdout, b"Show changes:\n  git diff\n");
             assert!(
-                String::from_utf8_lossy(&output.stderr).contains("回退"),
+                String::from_utf8_lossy(&output.stderr).contains("falling back"),
                 "{output:?}"
             );
             first.assert();
@@ -277,7 +277,7 @@ fn explicit_stream_errors_after_display_keep_output_incomplete_without_retry() {
         assert_eq!(output.stdout, b"Visible line\n");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains("不完整") && !stderr.contains("回退"),
+            stderr.contains("incomplete") && !stderr.contains("falling back"),
             "{stderr}"
         );
         first.assert();
@@ -338,7 +338,10 @@ fn a_failed_non_streaming_fallback_never_issues_a_third_request() {
             assert!(output.stdout.is_empty(), "{output:?}");
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert_eq!(
-                stderr.lines().filter(|line| line.contains("回退")).count(),
+                stderr
+                    .lines()
+                    .filter(|line| line.contains("falling back"))
+                    .count(),
                 1,
                 "{stderr}"
             );
@@ -381,8 +384,8 @@ fn incomplete_json_answers_are_failures_without_retry_or_success_notices() {
             assert!(output.stdout.is_empty(), "{output:?}");
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert!(
-                !stderr.contains("回退")
-                    && !stderr.contains("实际使用非流式")
+                !stderr.contains("falling back")
+                    && !stderr.contains("streaming was not used")
                     && !stderr.contains("native-test-key"),
                 "{stderr}"
             );
@@ -412,7 +415,7 @@ fn explicit_capability_errors_in_successful_json_envelopes_can_fallback() {
         assert!(output.status.success(), "{output:?}");
         assert_eq!(output.stdout, b"Show changes:\n  git diff\n");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("回退"),
+            String::from_utf8_lossy(&output.stderr).contains("falling back"),
             "{output:?}"
         );
         first.assert();
@@ -443,7 +446,7 @@ fn explicit_plain_text_stream_rejection_is_capability_evidence() {
         assert!(output.status.success(), "{output:?}");
         assert_eq!(output.stdout, b"Show changes:\n  git diff\n");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("回退"),
+            String::from_utf8_lossy(&output.stderr).contains("falling back"),
             "{output:?}"
         );
         first.assert();
@@ -471,7 +474,7 @@ fn complete_json_without_a_json_content_type_is_still_reused() {
         assert_eq!(output.stdout, b"Show changes:\n  git diff\n");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains("JSON") && !stderr.contains("回退"),
+            stderr.contains("JSON") && !stderr.contains("falling back"),
             "{stderr}"
         );
         first.assert();
@@ -528,7 +531,7 @@ fn a_transport_disconnect_after_the_request_never_starts_a_fallback() {
         assert!(output.stdout.is_empty(), "{output:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains("模型请求失败") && !stderr.contains("回退"),
+            stderr.contains("model request failed") && !stderr.contains("falling back"),
             "{stderr}"
         );
         assert!(!stderr.contains("test-key"), "{stderr}");

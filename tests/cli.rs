@@ -179,7 +179,7 @@ fn blank_input_is_rejected_before_configuration_is_read() {
             assert!(!output.status.success(), "{output:?}");
             assert!(output.stdout.is_empty(), "{output:?}");
             assert!(
-                String::from_utf8_lossy(&output.stderr).contains("不能为空白"),
+                String::from_utf8_lossy(&output.stderr).contains("must not be blank"),
                 "{output:?}"
             );
         }
@@ -235,7 +235,7 @@ fn model_http_failure_is_reported_without_polluting_stdout() {
     assert!(output.stdout.is_empty(), "{output:?}");
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        error.contains("模型请求失败") && error.contains("401"),
+        error.contains("model request failed") && error.contains("401"),
         "{error}"
     );
     assert!(!error.contains("test-key"), "{error}");
@@ -264,7 +264,7 @@ fn unusable_model_responses_are_reported_without_output() {
         assert!(!output.status.success(), "{body}: {output:?}");
         assert!(output.stdout.is_empty(), "{body}: {output:?}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("模型响应"),
+            String::from_utf8_lossy(&output.stderr).contains("model response"),
             "{body}: {output:?}"
         );
         response.assert();
@@ -327,7 +327,7 @@ fn help_succeeds_without_input_or_model_configuration() {
         assert!(output.stderr.is_empty(), "{output:?}");
         let help = String::from_utf8_lossy(&output.stdout);
         for text in [
-            "用法",
+            "Usage",
             "stdin",
             "OPENAI_BASE_URL",
             "OPENAI_API_KEY",
@@ -493,17 +493,17 @@ fn instructions_define_the_command_line_reference_contract() {
 #[test]
 fn invalid_options_fail_locally_with_clear_errors() {
     for (args, expected) in [
-        (vec!["--qusetion", "how to commit"], "未知选项 --qusetion"),
-        (vec!["--amend", "git", "commit"], "未知选项 --amend"),
-        (vec!["-x"], "未知选项 -x"),
-        (vec!["-q"], "选项 -q 需要一个字符串值"),
         (
-            vec!["git", "--question"],
-            "选项 --question 需要一个字符串值",
+            vec!["--qusetion", "how to commit"],
+            "unknown option --qusetion",
         ),
-        (vec!["-q", "--help"], "选项 -q 需要一个字符串值"),
-        (vec!["--question", "--"], "选项 --question 需要一个字符串值"),
-        (vec!["-q", "one", "--question", "two"], "只能提供一次"),
+        (vec!["--amend", "git", "commit"], "unknown option --amend"),
+        (vec!["-x"], "unknown option -x"),
+        (vec!["-q"], "option -q needs a value"),
+        (vec!["git", "--question"], "option --question needs a value"),
+        (vec!["-q", "--help"], "option -q needs a value"),
+        (vec!["--question", "--"], "option --question needs a value"),
+        (vec!["-q", "one", "--question", "two"], "only once"),
     ] {
         let mut server = Server::new();
         let requests = server.mock("POST", Matcher::Any).expect(0).create();
@@ -542,7 +542,14 @@ fn bare_invocation_and_help_do_not_request_the_model() {
             assert!(output.status.success(), "{output:?}");
             assert!(output.stderr.is_empty(), "{output:?}");
             let help = String::from_utf8_lossy(&output.stdout);
-            for text in ["用法", "命令", "-q", "--question", "--", "OPENAI_API_KEY"] {
+            for text in [
+                "Usage",
+                "command",
+                "-q",
+                "--question",
+                "--",
+                "OPENAI_API_KEY",
+            ] {
                 assert!(help.contains(text), "{help}");
             }
         }
@@ -692,37 +699,35 @@ fn language_and_platform_options_reject_invalid_or_missing_values_locally() {
     let mut server = Server::new();
     let requests = server.mock("POST", Matcher::Any).expect(0).create();
     for (args, expected) in [
-        (vec!["git", "-L", "fr"], "结果语言仅支持 en 或 zh"),
+        (vec!["git", "-L", "fr"], "language must be en or zh"),
         (
             vec!["git", "--language", "zh_TW"],
-            "结果语言仅支持 en 或 zh",
+            "language must be en or zh",
         ),
-        (vec!["git", "-L", ""], "结果语言仅支持 en 或 zh"),
-        (vec!["git", "--language", " "], "结果语言仅支持 en 或 zh"),
-        (vec!["git", "-p", "windows"], "目标平台仅支持"),
-        (vec!["git", "--platform", ""], "目标平台仅支持"),
-        (vec!["git", "-L"], "选项 -L 需要一个字符串值"),
+        (vec!["git", "-L", ""], "language must be en or zh"),
+        (vec!["git", "--language", " "], "language must be en or zh"),
+        (vec!["git", "-p", "windows"], "platform must be"),
+        (vec!["git", "--platform", ""], "platform must be"),
+        (vec!["git", "-L"], "option -L needs a value"),
+        (vec!["git", "--language"], "option --language needs a value"),
+        (vec!["git", "-p"], "option -p needs a value"),
+        (vec!["git", "--platform"], "option --platform needs a value"),
+        (vec!["git", "-L", "--help"], "option -L needs a value"),
+        (vec!["git", "-p", "--"], "option -p needs a value"),
         (
-            vec!["git", "--language"],
-            "选项 --language 需要一个字符串值",
-        ),
-        (vec!["git", "-p"], "选项 -p 需要一个字符串值"),
-        (
-            vec!["git", "--platform"],
-            "选项 --platform 需要一个字符串值",
-        ),
-        (vec!["git", "-L", "--help"], "选项 -L 需要一个字符串值"),
-        (vec!["git", "-p", "--"], "选项 -p 需要一个字符串值"),
-        (
+            // 参数里写了 zh，报错也用中文；下面的 --init-config -L zh 同理。
             vec!["git", "-q", "--language", "zh"],
             "选项 -q 需要一个字符串值",
         ),
         (
             vec!["git", "--question", "-p", "linux"],
-            "选项 --question 需要一个字符串值",
+            "option --question needs a value",
         ),
         (vec!["--init-config", "-L", "zh"], "需单独使用"),
-        (vec!["--init-config", "-p", "linux"], "需单独使用"),
+        (
+            vec!["--init-config", "-p", "linux"],
+            "must be used on its own",
+        ),
     ] {
         for configured in [true, false] {
             let mut command = ruask(&format!("{}/v1", server.url()));
@@ -753,7 +758,7 @@ fn connection_failure_is_reported_without_leaking_credentials() {
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(error.contains("模型请求失败"), "{error}");
+    assert!(error.contains("model request failed"), "{error}");
     assert!(!error.contains("test-key"), "{error}");
 }
 
@@ -799,7 +804,10 @@ fn oversized_pipe_is_rejected_before_any_request_or_configuration_lookup() {
             assert!(output.stdout.is_empty(), "{output:?}");
             let error = String::from_utf8_lossy(&output.stderr);
             assert!(error.contains("65,536"), "{error}");
-            assert!(error.contains("tail") && error.contains("筛选"), "{error}");
+            assert!(
+                error.contains("tail") && error.contains("filter"),
+                "{error}"
+            );
             assert!(!error.contains("test-key"), "{error}");
         }
     }
@@ -886,7 +894,7 @@ fn an_empty_closed_pipe_shows_help_without_configuration_or_requests() {
     command.env_remove("OPENAI_API_KEY");
     let output = run_with_stdin(command, "");
     assert!(output.status.success(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stdout).contains("用法"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Usage"));
     assert!(output.stderr.is_empty(), "{output:?}");
     requests.assert();
 }

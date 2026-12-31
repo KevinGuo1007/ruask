@@ -138,7 +138,7 @@ fn unpaired_example_purposes_preserve_the_answer_and_warn_once_without_retrying(
     );
     let notice = String::from_utf8_lossy(&output.stderr);
     assert!(
-        notice.contains("格式") && notice.contains("命令行"),
+        notice.contains("not fully formatted") && notice.contains("command line"),
         "{notice}"
     );
     assert_eq!(notice.lines().count(), 1, "{notice}");
@@ -272,7 +272,7 @@ fn display_markers_without_text_do_not_count_as_an_answer() {
         let output = ruask(&server).output().unwrap();
         assert!(!output.status.success(), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("没有文本回答"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("no text answer"));
         response.assert();
     }
 }
@@ -505,7 +505,7 @@ fn fence_only_answers_fail_without_printing_empty_pseudo_answers() {
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("没有文本回答"),
+        String::from_utf8_lossy(&output.stderr).contains("no text answer"),
         "{output:?}"
     );
     response.assert();
@@ -789,9 +789,9 @@ fn color_options_fail_locally_and_help_explains_modes_without_credentials() {
         .expect(0)
         .create();
     for (args, expected) in [
-        (vec!["--color"], "选项 --color 需要"),
-        (vec!["--color", "rainbow"], "--color 仅支持"),
-        (vec!["--color", "--help"], "选项 --color 需要"),
+        (vec!["--color"], "option --color needs a value"),
+        (vec!["--color", "rainbow"], "--color must be"),
+        (vec!["--color", "--help"], "option --color needs a value"),
     ] {
         let output = ruask(&server)
             .env_remove("OPENAI_API_KEY")
@@ -892,7 +892,7 @@ fn both_protocols_and_fallback_answers_share_the_same_renderer() {
             );
             if fallback {
                 let notice = String::from_utf8_lossy(&output.stderr);
-                assert!(notice.contains("回退"), "{notice}");
+                assert!(notice.contains("falling back"), "{notice}");
                 assert_eq!(notice.lines().count(), 1);
             } else {
                 assert!(output.stderr.is_empty(), "{output:?}");
@@ -930,7 +930,7 @@ fn filtered_fences_allow_fallback_and_do_not_leak_render_state_into_the_answer()
         b"\x1b[32m  Show changes:\x1b[0m\n\x1b[36m    git diff \x1b[3;4mcommit\x1b[23;24m\x1b[0m\n"
     );
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("回退"),
+        String::from_utf8_lossy(&output.stderr).contains("falling back"),
         "{output:?}"
     );
     first.assert();
