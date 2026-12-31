@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use crate::message::msg;
+
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
@@ -8,11 +10,14 @@ pub enum Language {
 }
 
 impl Language {
-    pub fn parse(value: &str) -> Result<Self, &'static str> {
+    pub fn parse(value: &str) -> Result<Self, String> {
         match value {
             "en" => Ok(Self::En),
             "zh" => Ok(Self::Zh),
-            _ => Err("结果语言仅支持 en 或 zh（简体中文）"),
+            _ => Err(msg!(
+                "language must be en or zh (Simplified Chinese)",
+                "结果语言仅支持 en 或 zh（简体中文）"
+            )),
         }
     }
 
@@ -40,15 +45,18 @@ pub enum Platform {
 }
 
 impl Platform {
-    pub fn parse(value: &str) -> Result<Self, &'static str> {
+    pub fn parse(value: &str) -> Result<Self, String> {
         match value {
             "linux" => Ok(Self::Linux),
             "osx" | "macos" => Ok(Self::Osx),
-            _ => Err("目标平台仅支持 linux、osx 或 macos"),
+            _ => Err(msg!(
+                "platform must be linux, osx or macos",
+                "目标平台仅支持 linux、osx 或 macos"
+            )),
         }
     }
 
-    pub fn host() -> Result<Self, &'static str> {
+    pub fn host() -> Result<Self, String> {
         Self::parse(std::env::consts::OS)
     }
 }

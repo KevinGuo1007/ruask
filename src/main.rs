@@ -1,5 +1,6 @@
 mod config;
 mod environment;
+mod message;
 mod model;
 mod output;
 mod query;
@@ -11,6 +12,7 @@ use std::error::Error;
 use std::io::{self, IsTerminal, Read, Write};
 use std::process::ExitCode;
 
+use message::msg;
 use query::{Language, Platform};
 
 const HELP: &str = "用法：ruask [命令或命令行任务...] [-q \"附带问题\"]
@@ -46,7 +48,7 @@ tldr 页面：RUASK_TLDR_DIR → $XDG_DATA_HOME/ruask/tldr → $HOME/.local/shar
 
 选项：
   -q, --question <字符串>  附带问题，也可独立使用
-  -L, --language <en|zh>   结果语言：英文或简体中文（覆盖文件与 locale）
+  -L, --language <en|zh>   结果与提示的语言：英文或简体中文（覆盖文件与 locale）
   -p, --platform <平台>    目标平台：linux / osx / macos（默认当前主机）
   --color <auto|always|never>  颜色：auto 按 stdout 是否终端判断；NO_COLOR 非空时关闭自动颜色
                             always 显式启用（覆盖 NO_COLOR），never 始终纯文本
@@ -128,7 +130,7 @@ Model environment variables (override the user configuration):
 
 Options:
   -q, --question <text>    a focused question; can also be used alone
-  -L, --language <en|zh>   answer language: English or Simplified Chinese
+  -L, --language <en|zh>   language of answers and messages: English or Simplified Chinese
   -p, --platform <name>    target platform: linux / osx / macos (default: this host)
   --color <auto|always|never>  auto follows whether stdout is a terminal; a non-empty NO_COLOR disables auto color
                             always forces color (overrides NO_COLOR), never always prints plain text
@@ -161,15 +163,12 @@ fn fail(code: u8) -> impl FnOnce(Box<dyn Error>) -> Failure {
     move |error| Failure { code, error }
 }
 
-/// 模型阶段的错误按信息分类：请求失败（连接、HTTP 状态）为 4，回答不完整为 5。
+/// 模型阶段的错误按种类区分：请求失败（连接、HTTP 状态）为 4，回答不完整为 5。
 fn model_failure(error: Box<dyn Error>) -> Failure {
-    let text = error.to_string();
-    let code = if text.starts_with("模型请求失败") {
-        4
-    } else if text.starts_with("模型响应") || text.starts_with("无法读取模型响应") {
-        5
-    } else {
-        1
+    let code = match model::failure_stage(error.as_ref()) {
+        Some(model::Stage::Request) => 4,
+        Some(model::Stage::Answer) => 5,
+        None => 1,
     };
     Failure { code, error }
 }
@@ -192,6 +191,7 @@ impl From<io::Error> for Failure {
 fn main() -> ExitCode {
     let trace = trace::Trace::new();
     trace.mark("process_entry");
+    message::set_language(message_language());
     match run(&trace) {
         Ok(()) => {
             trace.finish(true);
@@ -212,6 +212,20 @@ fn main() -> ExitCode {
             ExitCode::from(failure.code)
         }
     }
+}
+
+/// 提示与报错的语言，与结果语言同一优先级。在解析参数之前确定，这样参数错误也能按所选语言显示；
+/// 无效的值在这里跳过，由正式解析报告。
+fn message_language() -> Language {
+    let args = expand_attached(std::env::args().skip(1));
+    args.iter()
+        .take_while(|arg| *arg != "--")
+        .zip(args.iter().skip(1))
+        .filter(|(option, _)| matches!(option.as_str(), "-L" | "--language"))
+        .filter_map(|(_, value)| Language::parse(value).ok())
+        .last()
+        .or_else(|| Language::parse(&config::file_language()?).ok())
+        .unwrap_or_else(Language::from_locale)
 }
 
 /// 结果语言：-L → 文件 language → locale → 英文。
@@ -277,18 +291,11 @@ fn terminal_width() -> usize {
 fn run(trace: &trace::Trace) -> Result<(), Failure> {
     let args = Arguments::parse().map_err(fail(USAGE))?;
     if args.help || args.short_help {
-        let language = resolve_language(args.language, config::file_language().as_deref())
-            .unwrap_or(Language::Zh);
-        // 未显式选择英文时保持中文帮助（与错误信息一致）。
-        let english = args.language == Some(Language::En)
-            || (args.language.is_none() && config::file_language().as_deref() == Some("en"));
-        let text = match (args.help, english && language == Language::En) {
-            (true, true) => HELP_EN,
-            (true, false) => HELP,
-            (false, true) => SHORT_HELP_EN,
-            (false, false) => SHORT_HELP,
-        };
-        return Ok(write_output(text)?);
+        return Ok(write_output(if args.help {
+            full_help()
+        } else {
+            short_help()
+        })?);
     }
     if args.version {
         return Ok(write_output(&format!(
@@ -305,7 +312,7 @@ fn run(trace: &trace::Trace) -> Result<(), Failure> {
     }
 
     let Some(mut query) = read_query(&args).map_err(fail(USAGE))? else {
-        return Ok(write_output(SHORT_HELP)?);
+        return Ok(write_output(short_help())?);
     };
     trace.mark("query_ready");
     let platform = match args.platform {
@@ -344,7 +351,14 @@ fn run(trace: &trace::Trace) -> Result<(), Failure> {
         if let Some(page) = pages.page(&resolved.name, language, platform) {
             trace.mark("tldr_hit");
             if let Some(corrected) = &resolved.corrected {
-                eprintln!("ruask: 未找到 {}，按 {corrected} 显示", words[0]);
+                eprintln!(
+                    "ruask: {}",
+                    msg!(
+                        "{} not found; showing {corrected}",
+                        "未找到 {}，按 {corrected} 显示",
+                        words[0]
+                    )
+                );
             }
             let mut output = lines(language).mnemonics();
             output.push(&tldr::for_display(&page, platform, language))?;
@@ -359,7 +373,11 @@ fn run(trace: &trace::Trace) -> Result<(), Failure> {
             // 首次使用：只有命令名的查询本可以本地直出，提示安装页面而不是只要求模型配置。
             if pages.is_none() && query.question.is_none() && query.output_context.is_none() {
                 format!(
-                    "{error}\n提示：运行 ruask --update-pages 安装本地 tldr 页面后，只有命令名的查询（如 ruask tar）无需模型配置"
+                    "{error}\n{}",
+                    msg!(
+                        "Tip: run ruask --update-pages to install local tldr pages; command-only queries (such as ruask tar) then need no model configuration",
+                        "提示：运行 ruask --update-pages 安装本地 tldr 页面后，只有命令名的查询（如 ruask tar）无需模型配置"
+                    )
                 )
                 .into()
             } else {
@@ -434,6 +452,20 @@ fn run(trace: &trace::Trace) -> Result<(), Failure> {
     Ok(())
 }
 
+fn full_help() -> &'static str {
+    match message::language() {
+        Language::En => HELP_EN,
+        Language::Zh => HELP,
+    }
+}
+
+fn short_help() -> &'static str {
+    match message::language() {
+        Language::En => SHORT_HELP_EN,
+        Language::Zh => SHORT_HELP,
+    }
+}
+
 fn update_pages(from: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
     write_output(&tldr::update(from)?)
 }
@@ -494,7 +526,11 @@ impl Arguments {
                 "-q" | "--question" => {
                     let value = option_value(&arg, &mut args)?;
                     if parsed.question.replace(value).is_some() {
-                        return Err("-q / --question 只能提供一次".into());
+                        return Err(msg!(
+                            "-q / --question can be given only once",
+                            "-q / --question 只能提供一次"
+                        )
+                        .into());
                     }
                 }
                 // 命令词之后 ruask 不认识的选项属于目标命令，例如 `ruask tar -xzvf`。
@@ -502,7 +538,8 @@ impl Arguments {
                     parsed.command.push(arg);
                 }
                 _ if arg.starts_with('-') => {
-                    return Err(format!(
+                    return Err(msg!(
+                        "unknown option {arg}; to ask about a command's own option, put it after the command, quote the whole query, or separate it with --",
                         "未知选项 {arg}；查询目标命令的选项时，请写在命令之后、整体加引号或使用 -- 分隔"
                     )
                     .into());
@@ -516,7 +553,11 @@ impl Arguments {
                 || parsed.language.is_some()
                 || parsed.platform.is_some())
         {
-            return Err("--init-config 需单独使用".into());
+            return Err(msg!(
+                "--init-config must be used on its own",
+                "--init-config 需单独使用"
+            )
+            .into());
         }
         if parsed.update_pages
             && (parsed.init_config
@@ -525,10 +566,18 @@ impl Arguments {
                 || parsed.language.is_some()
                 || parsed.platform.is_some())
         {
-            return Err("--update-pages 只能与 --from 一起使用".into());
+            return Err(msg!(
+                "--update-pages can be combined only with --from",
+                "--update-pages 只能与 --from 一起使用"
+            )
+            .into());
         }
         if parsed.from.is_some() && !parsed.update_pages {
-            return Err("--from 只能与 --update-pages 一起使用".into());
+            return Err(msg!(
+                "--from can be used only with --update-pages",
+                "--from 只能与 --update-pages 一起使用"
+            )
+            .into());
         }
         Ok(parsed)
     }
@@ -594,7 +643,13 @@ fn option_value(
                     | "--color"
             )
         })
-        .ok_or_else(|| format!("选项 {option} 需要一个字符串值").into())
+        .ok_or_else(|| {
+            msg!(
+                "option {option} needs a value",
+                "选项 {option} 需要一个字符串值"
+            )
+            .into()
+        })
 }
 
 /// 读取 stdin 直到结束；超过 1 s 仍未结束时在 stderr 提示一次，避免一个不关闭的管道看起来像卡死。
@@ -609,11 +664,15 @@ fn read_stdin(stdin: io::Stdin, limit: u64) -> io::Result<Vec<u8>> {
         Ok(result) => result,
         Err(_) => {
             eprintln!(
-                "ruask: 正在等待 stdin 结束（上游命令仍在运行，或按 Ctrl-D 结束；不需要输入时可加 </dev/null）"
+                "ruask: {}",
+                msg!(
+                    "waiting for stdin to end (the upstream command may still be running; press Ctrl-D to finish, or add </dev/null if no input is needed)",
+                    "正在等待 stdin 结束（上游命令仍在运行，或按 Ctrl-D 结束；不需要输入时可加 </dev/null）"
+                )
             );
             receiver
                 .recv()
-                .map_err(|_| io::Error::other("读取 stdin 失败"))?
+                .map_err(|_| io::Error::other(msg!("reading stdin failed", "读取 stdin 失败")))?
         }
     }
 }
@@ -623,7 +682,11 @@ fn read_query(args: &Arguments) -> Result<Option<query::Query>, Box<dyn Error>> 
     if (!args.command.is_empty() && command.trim().is_empty())
         || args.question.as_ref().is_some_and(|q| q.trim().is_empty())
     {
-        return Err("命令查询或附带问题不能为空白".into());
+        return Err(msg!(
+            "the command or question must not be blank",
+            "命令查询或附带问题不能为空白"
+        )
+        .into());
     }
 
     const MAX_INPUT_BYTES: u64 = 65_536;
@@ -632,17 +695,26 @@ fn read_query(args: &Arguments) -> Result<Option<query::Query>, Box<dyn Error>> 
     if !stdin.is_terminal() {
         bytes = read_stdin(stdin, MAX_INPUT_BYTES + 1)?;
         if bytes.len() as u64 > MAX_INPUT_BYTES {
-            return Err("stdin 超过 65,536 字节（64 KiB）；请先筛选或使用 tail 缩小输入后重试，不会截断或分段发送".into());
+            return Err(msg!("stdin exceeds 65,536 bytes (64 KiB); filter it or use tail to shrink it, then try again; input is never truncated or split", "stdin 超过 65,536 字节（64 KiB）；请先筛选或使用 tail 缩小输入后重试，不会截断或分段发送").into());
         }
     }
-    let input = String::from_utf8(bytes).map_err(|_| "stdin 必须是有效 UTF-8 文本")?;
+    let input = String::from_utf8(bytes).map_err(|_| {
+        msg!(
+            "stdin must be valid UTF-8 text",
+            "stdin 必须是有效 UTF-8 文本"
+        )
+    })?;
 
     if args.command.is_empty() && args.question.is_none() && input.is_empty() {
         return Ok(None);
     }
 
     if command.trim().is_empty() && input.trim().is_empty() && args.question.is_none() {
-        return Err("命令查询或 stdin 不能为空白".into());
+        return Err(msg!(
+            "the command or stdin must not be blank",
+            "命令查询或 stdin 不能为空白"
+        )
+        .into());
     }
     Ok(Some(query::Query {
         command_query: if args.command.is_empty() {

@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
+use crate::message::msg;
 use crate::query::{Language, Platform};
 
 pub const ATTRIBUTION: &str = "tldr-pages · CC BY 4.0";
@@ -365,7 +366,10 @@ fn keywords(text: &str) -> String {
 /// `ruask --version` 中的页面状态：位置、页面数与安装日期（取索引文件的修改时间）。
 pub fn status() -> String {
     let Some(pages) = Pages::locate() else {
-        return "tldr 页面：未安装（运行 ruask --update-pages 安装）".into();
+        return msg!(
+            "tldr pages: not installed (run ruask --update-pages to install)",
+            "tldr 页面：未安装（运行 ruask --update-pages 安装）"
+        );
     };
     let index = pages.root.join(INDEX_FILE);
     let count = fs::read_to_string(&index)
@@ -377,11 +381,13 @@ pub fn status() -> String {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| civil_date(d.as_secs() / 86_400));
     match (count, date) {
-        (Some(count), Some(date)) => format!(
+        (Some(count), Some(date)) => msg!(
+            "tldr pages: {} ({count} pages, installed {date})",
             "tldr 页面：{}（{count} 页，安装于 {date}）",
             pages.root.display()
         ),
-        _ => format!(
+        _ => msg!(
+            "tldr pages: {} (no index; run ruask --update-pages to reinstall)",
             "tldr 页面：{}（没有索引；运行 ruask --update-pages 重新安装）",
             pages.root.display()
         ),
@@ -437,26 +443,43 @@ pub fn build_index(root: &Path) -> std::io::Result<usize> {
 
 /// `ruask --update-pages [--from 路径]`：取得官方归档、校验、解压英文和简体中文页面并生成索引。
 pub fn update(from: Option<&Path>) -> Result<String, Box<dyn Error>> {
-    let target = data_dir().ok_or("无法确定页面目录：请设置 HOME 或 RUASK_TLDR_DIR")?;
+    let target = data_dir().ok_or_else(|| {
+        msg!(
+            "cannot determine the pages directory: set HOME or RUASK_TLDR_DIR",
+            "无法确定页面目录：请设置 HOME 或 RUASK_TLDR_DIR"
+        )
+    })?;
     let (archive, verified) = match from {
         Some(path) => (
-            fs::read(path).map_err(|_| format!("无法读取归档：{}", path.display()))?,
+            fs::read(path).map_err(|_| {
+                msg!(
+                    "cannot read the archive: {}",
+                    "无法读取归档：{}",
+                    path.display()
+                )
+            })?,
             false,
         ),
         None => {
             let archive = download(ARCHIVE_URL, 64 << 20)?;
-            let sums =
-                String::from_utf8(download(SUMS_URL, 1 << 20)?).map_err(|_| "校验文件不是文本")?;
+            let sums = String::from_utf8(download(SUMS_URL, 1 << 20)?)
+                .map_err(|_| msg!("the checksum file is not text", "校验文件不是文本"))?;
             let expected = sums
                 .lines()
                 .find_map(|l| {
                     let (hash, file) = l.split_once(char::is_whitespace)?;
                     (file.trim().trim_start_matches('*') == "tldr.zip").then(|| hash.to_lowercase())
                 })
-                .ok_or("校验文件中没有 tldr.zip")?;
+                .ok_or_else(|| {
+                    msg!(
+                        "the checksum file does not list tldr.zip",
+                        "校验文件中没有 tldr.zip"
+                    )
+                })?;
             let actual = hex(&Sha256::digest(&archive));
             if actual != expected {
-                return Err(format!(
+                return Err(msg!(
+                    "tldr.zip checksum mismatch: expected {expected}, got {actual}; local pages were not changed",
                     "tldr.zip 校验失败：期望 {expected}，实际 {actual}；未修改本地页面"
                 )
                 .into());
@@ -465,7 +488,9 @@ pub fn update(from: Option<&Path>) -> Result<String, Box<dyn Error>> {
         }
     };
     let digest = hex(&Sha256::digest(&archive));
-    let parent = target.parent().ok_or("页面目录无效")?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| msg!("invalid pages directory", "页面目录无效"))?;
     fs::create_dir_all(parent)?;
     let staging = parent.join(format!(".tldr-staging-{}", std::process::id()));
     let _ = fs::remove_dir_all(&staging);
@@ -487,14 +512,21 @@ pub fn update(from: Option<&Path>) -> Result<String, Box<dyn Error>> {
         return Err(error.into());
     }
     let _ = fs::remove_dir_all(&old);
-    Ok(format!(
-        "已安装 {count} 个 tldr 页面（英文与简体中文）：{}\nSHA-256 {digest}{}\n页面来自 tldr-pages，按 CC BY 4.0 许可使用。",
-        target.display(),
-        if verified {
+    let checked = if verified {
+        msg!(
+            " (matches the official checksum)",
             "（已与官方校验文件核对）"
-        } else {
+        )
+    } else {
+        msg!(
+            " (local archive, not checked online)",
             "（本地归档，未联网核对）"
-        }
+        )
+    };
+    Ok(msg!(
+        "Installed {count} tldr pages (English and Simplified Chinese): {}\nSHA-256 {digest}{checked}\nPages come from tldr-pages, used under CC BY 4.0.",
+        "已安装 {count} 个 tldr 页面（英文与简体中文）：{}\nSHA-256 {digest}{checked}\n页面来自 tldr-pages，按 CC BY 4.0 许可使用。",
+        target.display(),
     ))
 }
 
@@ -505,21 +537,26 @@ fn download(url: &str, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
         .http_status_as_error(false)
         .build()
         .call()
-        .map_err(|e| format!("下载失败：{e}"))?;
+        .map_err(|e| msg!("download failed: {e}", "下载失败：{e}"))?;
     if !response.status().is_success() {
-        return Err(format!("下载失败：HTTP {}（{url}）", response.status().as_u16()).into());
+        let status = response.status().as_u16();
+        return Err(msg!(
+            "download failed: HTTP {status} ({url})",
+            "下载失败：HTTP {status}（{url}）"
+        )
+        .into());
     }
     Ok(response
         .body_mut()
         .with_config()
         .limit(limit)
         .read_to_vec()
-        .map_err(|e| format!("下载中断：{e}"))?)
+        .map_err(|e| msg!("download interrupted: {e}", "下载中断：{e}"))?)
 }
 
 fn extract(archive: &[u8], staging: &Path) -> Result<(), Box<dyn Error>> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))
-        .map_err(|_| "不是有效的 tldr.zip 归档")?;
+        .map_err(|_| msg!("not a valid tldr.zip archive", "不是有效的 tldr.zip 归档"))?;
     let mut pages = 0;
     for i in 0..zip.len() {
         let mut file = zip.by_index(i)?;
@@ -543,7 +580,11 @@ fn extract(archive: &[u8], staging: &Path) -> Result<(), Box<dyn Error>> {
         pages += 1;
     }
     if !staging.join("pages").is_dir() || pages < 10 {
-        return Err("归档中没有找到 tldr 页面".into());
+        return Err(msg!(
+            "no tldr pages found in the archive",
+            "归档中没有找到 tldr 页面"
+        )
+        .into());
     }
     Ok(())
 }

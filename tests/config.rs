@@ -263,7 +263,7 @@ api_key = "anthropic-secret"
         assert!(output.status.success(), "{output:?}");
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
-            "ruask: 服务返回完整 JSON 回答，实际使用非流式响应\n"
+            "ruask: the service returned a complete JSON answer; streaming was not used\n"
         );
         assert_eq!(output.stdout, b"git status\n");
         response.assert();
@@ -486,13 +486,17 @@ fn help_and_input_errors_do_not_read_even_a_malformed_user_config() {
     let mut server = Server::new();
     let requests = server.mock("POST", Matcher::Any).expect(0).create();
     for (args, success, expected) in [
-        (vec![], true, "用法"),
-        (vec!["--help"], true, "用法"),
-        (vec!["--unknown", "git"], false, "未知选项"),
-        (vec!["-q"], false, "需要一个字符串值"),
-        (vec![" "], false, "不能为空白"),
-        (vec!["--init-config", "git"], false, "需单独使用"),
-        (vec!["-q", "--init-config"], false, "需要一个字符串值"),
+        (vec![], true, "Usage"),
+        (vec!["--help"], true, "Usage"),
+        (vec!["--unknown", "git"], false, "unknown option"),
+        (vec!["-q"], false, "needs a value"),
+        (vec![" "], false, "must not be blank"),
+        (
+            vec!["--init-config", "git"],
+            false,
+            "must be used on its own",
+        ),
+        (vec!["-q", "--init-config"], false, "needs a value"),
     ] {
         let output = workspace
             .command()
@@ -526,7 +530,10 @@ fn configuration_roots_must_be_absolute_and_initialization_needs_a_user_location
             .output()
             .unwrap();
         assert!(!output.status.success(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("XDG_CONFIG_HOME 必须是绝对路径"));
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("XDG_CONFIG_HOME must be an absolute path")
+        );
         assert!(!workspace.path("work/relative-settings").exists());
     }
     let output = workspace
@@ -537,7 +544,7 @@ fn configuration_roots_must_be_absolute_and_initialization_needs_a_user_location
         .output()
         .unwrap();
     assert!(!output.status.success(), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("HOME 或 XDG_CONFIG_HOME"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("HOME or XDG_CONFIG_HOME"));
 }
 
 #[test]
@@ -545,16 +552,7 @@ fn help_explains_complete_setup_and_runtime_contract_without_credentials() {
     let workspace = Workspace::new();
     let mut server = Server::new();
     let requests = server.mock("POST", Matcher::Any).expect(0).create();
-    let output = workspace
-        .command()
-        .arg("--help")
-        .env("OPENAI_BASE_URL", server.url())
-        .env("ANTHROPIC_BASE_URL", server.url())
-        .output()
-        .unwrap();
-    assert_success(&output);
-    let help = String::from_utf8(output.stdout).unwrap();
-    for contract in [
+    let chinese = [
         "--init-config",
         "保留已有文件",
         "0600",
@@ -579,11 +577,50 @@ fn help_explains_complete_setup_and_runtime_contract_without_credentials() {
         "不保留对话历史",
         "macOS / Linux",
         "stderr",
+    ];
+    let english = [
+        "--init-config",
+        "an existing file is kept",
+        "0600",
+        "RUASK_API_TYPE → file api_type → openai",
+        "Environment variables of the selected protocol override the file field by field",
+        "never borrow the other protocol's",
+        "/chat/completions",
+        "/messages",
+        "/v1 is not added automatically",
+        "Language: -L / --language → file language → locale → English",
+        "linux / osx / macos",
+        "65,536",
+        "falls back once",
+        "incomplete",
+        "Model queries are always sent online",
+        "--update-pages",
+        "CC BY 4.0",
+        "suggested commands are never run",
+        "no conversation history is kept",
+        "macOS / Linux",
+        "stderr",
+    ];
+    for (locale, contracts) in [
+        ("zh_CN.UTF-8", chinese.as_slice()),
+        ("en_US.UTF-8", english.as_slice()),
     ] {
-        assert!(
-            help.contains(contract),
-            "missing {contract:?} in help:\n{help}"
-        );
+        let output = workspace
+            .command()
+            .arg("--help")
+            .env("LANG", locale)
+            .env("OPENAI_BASE_URL", server.url())
+            .env("ANTHROPIC_BASE_URL", server.url())
+            .output()
+            .unwrap();
+        assert_success(&output);
+        let help = String::from_utf8(output.stdout).unwrap();
+        for contract in contracts {
+            assert!(
+                help.contains(contract),
+                "missing {contract:?} in {locale} help:\n{help}"
+            );
+        }
     }
     requests.assert();
 }
@@ -697,7 +734,7 @@ fn initialized_configuration_combines_cross_directory_queries_and_chinese_pipe_a
     assert_eq!(output.stdout, b"Inspect changes:\n  git diff\n");
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
-        "ruask: 服务返回完整 JSON 回答，实际使用非流式响应\n"
+        "ruask: the service returned a complete JSON answer; streaming was not used\n"
     );
 
     let interpretation = openai
@@ -825,7 +862,7 @@ fn repeated_configured_queries_request_again_and_keep_fallback_notices_out_of_re
             );
             assert_eq!(
                 String::from_utf8_lossy(&output.stderr),
-                "ruask: 服务明确不支持流式，回退一次非流式请求\n"
+                "ruask: the service does not support streaming; falling back once to a non-streaming request\n"
             );
         }
         streaming.assert();

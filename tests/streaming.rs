@@ -163,7 +163,7 @@ fn a_stream_error_preserves_complete_lines_and_never_replays_the_answer() {
     assert_eq!(output.stdout, b"Readable line\n");
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        error.contains("不完整") && error.contains("流内错误"),
+        error.contains("incomplete") && error.contains("error inside the stream"),
         "{error}"
     );
     assert!(!error.contains("test-key"), "{error}");
@@ -183,7 +183,7 @@ fn a_broken_http_body_marks_displayed_output_incomplete() {
     assert!(!output.status.success(), "{output:?}");
     assert_eq!(output.stdout, b"Visible line\n");
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("不完整"),
+        String::from_utf8_lossy(&output.stderr).contains("incomplete"),
         "{output:?}"
     );
     server.join().unwrap();
@@ -252,7 +252,7 @@ fn incomplete_and_truncated_streams_keep_only_complete_displayed_lines() {
         assert!(!output.status.success(), "{ending}: {output:?}");
         assert_eq!(output.stdout, b"Complete line\n", "{ending}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("不完整"),
+            String::from_utf8_lossy(&output.stderr).contains("incomplete"),
             "{ending}: {output:?}"
         );
         response.assert();
@@ -282,7 +282,7 @@ fn empty_and_whitespace_only_streams_fail_without_pseudo_body_output() {
         assert!(!output.status.success(), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("没有文本回答"),
+            String::from_utf8_lossy(&output.stderr).contains("no text answer"),
             "{output:?}"
         );
         response.assert();

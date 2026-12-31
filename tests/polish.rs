@@ -54,7 +54,7 @@ fn version_reports_the_package_and_local_pages() {
         stdout.starts_with(concat!("ruask ", env!("CARGO_PKG_VERSION"), "\n")),
         "{stdout}"
     );
-    assert!(stdout.contains("未安装") && stdout.contains("--update-pages"));
+    assert!(stdout.contains("not installed") && stdout.contains("--update-pages"));
 
     let dir = pages();
     let installed = bare()
@@ -86,7 +86,7 @@ fn attached_option_values_are_accepted() {
     }
     let output = bare().args(["--help=yes"]).output().unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("未知选项 --help=yes"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown option --help=yes"));
     // `--` 之后的内容原样属于目标命令。
     let mut server = Server::new();
     let mock = server
@@ -143,8 +143,9 @@ fn refused_connections_explain_the_next_step() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains(&format!("模型请求失败：无法连接 127.0.0.1:{port}"))
-            && stderr.contains("base_url"),
+        stderr.contains(&format!(
+            "model request failed: cannot connect to 127.0.0.1:{port}"
+        )) && stderr.contains("base_url"),
         "{stderr}"
     );
 }
@@ -179,7 +180,7 @@ fn proxy_failures_name_the_variable_without_its_address() {
     for (accept_connect, expected) in [
         // 立即断开时，可能在 CONNECT 阶段或读取响应时失败，两种提示都要点名代理变量。
         (false, "HTTP_PROXY"),
-        (true, "检测到 HTTP_PROXY"),
+        (true, "HTTP_PROXY is set"),
     ] {
         let (proxy, service) = failing_proxy(accept_connect);
         let mut command = bare();
@@ -245,7 +246,7 @@ fn an_open_stdin_is_reported_once_and_still_read_to_the_end() {
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(stderr.matches("正在等待 stdin").count(), 1, "{stderr}");
+    assert_eq!(stderr.matches("waiting for stdin").count(), 1, "{stderr}");
     assert!(String::from_utf8_lossy(&output.stdout).contains("reports an error"));
     mock.assert();
 }
@@ -517,9 +518,15 @@ fn exit_codes_tell_scripts_why_a_query_failed() {
 }
 
 #[test]
-fn short_help_points_to_the_full_help_and_english_is_explicit() {
-    let short = bare().arg("-h").output().unwrap();
-    let full = bare().arg("--help").output().unwrap();
+fn short_help_points_to_the_full_help_in_both_languages() {
+    let chinese = |flag| {
+        bare()
+            .env("LANG", "zh_CN.UTF-8")
+            .arg(flag)
+            .output()
+            .unwrap()
+    };
+    let (short, full) = (chinese("-h"), chinese("--help"));
     assert!(short.status.success() && full.status.success());
     let (short, full) = (
         String::from_utf8(short.stdout).unwrap(),

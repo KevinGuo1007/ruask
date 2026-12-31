@@ -1,5 +1,8 @@
 use std::io::{self, Write};
 
+use crate::message::msg;
+use crate::model::ModelError;
+
 #[derive(Default)]
 pub enum Color {
     #[default]
@@ -9,12 +12,15 @@ pub enum Color {
 }
 
 impl Color {
-    pub fn parse(value: &str) -> Result<Self, &'static str> {
+    pub fn parse(value: &str) -> Result<Self, String> {
         match value {
             "auto" => Ok(Self::Auto),
             "always" => Ok(Self::Always),
             "never" => Ok(Self::Never),
-            _ => Err("--color 仅支持 auto、always 或 never"),
+            _ => Err(msg!(
+                "--color must be auto, always or never",
+                "--color 仅支持 auto、always 或 never"
+            )),
         }
     }
 
@@ -481,7 +487,7 @@ impl<'a, W: Write> Lines<'a, W> {
             self.pending.clear();
         }
         if !self.has_text {
-            return Err(io::Error::other("模型响应中没有文本回答"));
+            return Err(io::Error::other(ModelError::no_text()));
         }
         if self.previous == Some(Role::Plain) && !self.blank_lines.is_empty() {
             self.writer.write_all(self.blank_lines.as_bytes())?;
@@ -491,7 +497,11 @@ impl<'a, W: Write> Lines<'a, W> {
         self.stop_waiting();
         if self.format_issue || self.purpose_pending {
             eprintln!(
-                "ruask: 回答格式不完整：部分示例用途缺少独立命令行，已保留原文；未额外请求模型"
+                "ruask: {}",
+                msg!(
+                    "the answer is not fully formatted: some examples have no separate command line; the text is kept as is and the model was not asked again",
+                    "回答格式不完整：部分示例用途缺少独立命令行，已保留原文；未额外请求模型"
+                )
             );
         }
         Ok(())
